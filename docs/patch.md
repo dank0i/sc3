@@ -23,7 +23,8 @@ All four faders *are* digitised. The scan chain, traced end to end in the
 decrypted firmware:
 
 ```
-0x02AE46  RTOS task, ~40 ms period
+0x02AE46  RTOS task, 10 ms period (SetTimeOut 10 at 0x02AE66 and 0x02AF4A).
+          One channel per pass, so each fader is sampled every 40 ms
 0x027D20  poll; calls the key scanner and the fader scanner
 0x026C38  enumerator over a 14-entry table at flash 0x0D8A18, keeping mask & 0xE20
           -> four channels: 5, 9, 10, 11.  Drives select lines through GPIO and
@@ -377,11 +378,15 @@ being bootable.
 
 ### Still unmapped
 
-**Which physical fader is `s0`..`s3` is not established.** Move one at a time
-with `tools/sc3_faders.py --watch` and read it off. The scan order in the
-firmware is channels 5, 9, 10, 11, and channel 10 is the line-in fader (the one
-that also appears at ACP `0xB6`), which gives a starting hypothesis but not an
-answer.
+**Which slot is which fader** follows from the message handler at `0x1DC88`.
+Its jump table at `0x1DCE0` sends message `0x91xx` (channel 5) to `s0`,
+`0x92xx` (channel 9) to `s2`, `0x93xx` (channel 10) to `s3` and `0x94xx`
+(channel 11) to `s1`. Channel 10 is the line-in fader (the one at ACP `0xB6`;
+the router reads that same slot to compute the `0xB6` gain), so `s3` is
+line-in. The `s1` branch calls `0x39F5A(1, 132 * step)`, ADC1 digital volume,
+which is the mic (control `0x07`), so `s1` is the mic. `s0` and `s2` drive the
+two M62429 output attenuators on channels 5 and 9; which is which has not been
+checked. `tools/sc3_faders.py --watch` settles that in a minute.
 
 Resolution is **32 positions**, about 3.2% per step. That is the firmware's own
 quantiser and no host software can improve on it.

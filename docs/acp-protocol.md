@@ -115,11 +115,18 @@ wedged.
 
 * Writes to `0xB9`-`0xE4` make the device reconfigure its USB audio interface; a
   capture started immediately afterwards returns nothing and recovers after
-  about 8 seconds. It is the write itself, not the value.
+  about 8 seconds. It is the write itself, not the value. This range is above
+  the `0xB6` ceiling this document tells you never to cross. It was hit during
+  the sweep, before that rule existed, and there is no firmware trail for why
+  the range reconfigures USB. Do not repeat the experiment to confirm it.
 * Control `0x07` (ADC1 digital volume) is driven by the physical mute button and
   reads back zeroed while the user has the mic muted, overriding writes.
-* Node `0xB0` ("Usb Out Gain") is driven by the physical mic gain knob and moves
-  on its own.
+* Node `0xB0` ("Usb Out Gain") moves on its own and tracks the physical mic
+  gain knob. That is a bench observation, not something traced in the firmware.
+  The only firmware writers of a gain node found so far are for `0xB6`, and the
+  channel-12 ADC reader that looked like a knob is a plug detector (thresholds
+  `0x3E9` and `0xA29`, driving a GPIO and the mono/stereo flag the router
+  consults). Treat the knob link as unexplained.
 
 ---
 
@@ -223,6 +230,25 @@ impossible in that range. Treat the SC3 as linear Q12.
 
 Observed resting values: `0xA7`-`0xAF` 4096, `0xB0` (Usb Out) 7284,
 `0xB3`-`0xB5` 3254, `0xB6` whatever the line-in fader is set to.
+
+### `0xB6`'s gain goes nowhere
+
+The formula above describes what the gain stage does with its input. For
+`0xB6` the input is a buffer that nothing reads afterwards.
+
+In the audio router (`0x1C0DA`) the line-in buffer is added into the mic bus
+first, raw, one saturating add per sample (`0x1C2AA`-`0x1C2DC`). Only then does
+the router recompute `0xB6`'s gain from the fader step and call the gain stage
+on the line buffer, with input and output both pointing at that same buffer
+(`0x1C302`-`0x1C310`). From `0x1C314` to the end of the function the line
+buffer is never read again; the register that held it is reused as a loop
+bound at `0x1C34E`.
+
+So a write to `0xB6` cannot change anything you hear, and the value is
+overwritten from the fader every audio frame anyway. This is why, of the
+ninety controls swept, only ADC0 digital volume (`0x04`) removed line-in from
+the USB capture: the line signal reaches the bus before any node gain touches
+it. Read `0xB6` for position. Do not expect it to attenuate.
 
 ### Per-type parameter counts
 
