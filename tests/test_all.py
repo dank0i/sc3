@@ -14,6 +14,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "patch"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pathlib  # noqa: E402
@@ -534,6 +535,76 @@ class TestPatchEndToEnd(unittest.TestCase):
         with self.assertRaises(SystemExit) as ctx:
             cli.main(argv)
         self.assertIn("damaged", str(ctx.exception.code))
+
+
+class TestRoutingPatch(unittest.TestCase):
+    """The routing patch is one byte, so the encoder that produces it is the
+    whole patch. It is checked against instruction words taken from the real
+    image rather than against a hand-derived rule.
+    """
+
+    #: Stock 0x01C2A2: `bnez $r9, 0x01C2D8`, the branch the patch retargets.
+    STOCK_BRANCH = bytes.fromhex("4e93001b")
+    #: Patched: `bnez $r9, 0x01C2DE`, past the sum loop.
+    PATCHED_BRANCH = bytes.fromhex("4e93001e")
+    #: Stock 0x01CB16: `beqz $r0, 0x01CCC6`. Subop 2 rather than 3, and a much
+    #: longer offset, so it pins the offset units independently of the branch
+    #: above.
+    OTHER_BRANCH = (0x01CB16, 0, 0x01CCC6, bytes.fromhex("4e0200d8"))
+
+    def test_encoder_reproduces_the_stock_instruction(self):
+        import routing_patch as r
+
+        self.assertEqual(
+            r.encode_bnez(r.SUM_BRANCH_ADDR, 9, r.SUM_BRANCH_STOCK_TARGET),
+            self.STOCK_BRANCH,
+        )
+
+    def test_encoder_offset_units_against_a_second_instance(self):
+        import routing_patch as r
+
+        pc, rt, target, word = self.OTHER_BRANCH
+        # Same field layout, subop 2 instead of 3. Rebuild it by hand from the
+        # encoder's arithmetic to show the offset is in 2-byte units and signed.
+        d = (target - pc) // 2
+        rebuilt = ((0x4E << 24) | (rt << 20) | (2 << 16) | (d & 0xFFFF)).to_bytes(4, "big")
+        self.assertEqual(rebuilt, word)
+
+    def test_the_edit_is_one_branch_retarget(self):
+        import routing_patch as r
+
+        edits = r.edits()
+        self.assertEqual(list(edits), [r.SUM_BRANCH_ADDR])
+        self.assertEqual(edits[r.SUM_BRANCH_ADDR], self.PATCHED_BRANCH)
+        self.assertEqual(
+            r.expected_original()[r.SUM_BRANCH_ADDR], self.STOCK_BRANCH
+        )
+
+    def test_the_new_target_is_past_the_sum_loop(self):
+        import routing_patch as r
+
+        self.assertGreater(r.SUM_BRANCH_NEW_TARGET, r.SUM_BRANCH_STOCK_TARGET)
+
+    def test_odd_distance_is_refused(self):
+        import routing_patch as r
+
+        with self.assertRaises(ValueError):
+            r.encode_bnez(0x1000, 9, 0x1001)
+
+    def test_out_of_range_is_refused(self):
+        import routing_patch as r
+
+        with self.assertRaises(ValueError):
+            r.encode_bnez(0x1000, 9, 0x1000 + 0x20000)
+
+    def test_routing_and_blip_stay_separate_images(self):
+        """They fix unrelated defects and are flashed one at a time. An overlap
+        would mean one build silently carried part of the other.
+        """
+        import routing_patch as r
+        import blip_patch as b
+
+        self.assertEqual(set(r.edits()) & set(b.edits()), set())
 
 
 class TestEffectNameConvention(AcpTestCase):
