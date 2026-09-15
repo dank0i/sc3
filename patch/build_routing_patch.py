@@ -216,6 +216,16 @@ def cmd_check(path):
         specs.append(("blip (not ours)", blip.edits(), blip.expected_original()))
     except ImportError:
         pass
+    # The routing and blip patches share one dead host routine, so at most one
+    # of them can be installed. Whichever block is sitting there is positive
+    # evidence that the other is absent, not an unrecognised image.
+    shared_host = getattr(routing, "HOST_ADDR", None)
+    host_blocks = []
+    if shared_host is not None:
+        for _, spec_edits, _ in specs:
+            block = spec_edits.get(shared_host)
+            if block is not None:
+                host_blocks.append(block)
     for name, spec_edits, spec_orig in specs:
         patched = clean = other = 0
         for addr, wanted in spec_edits.items():
@@ -228,6 +238,12 @@ def cmd_check(path):
             if plain[addr : addr + len(wanted)] == wanted:
                 patched += 1
             elif plain[addr : addr + len(orig)] == orig:
+                clean += 1
+            elif addr == shared_host and any(
+                plain[addr : addr + len(other_block)] == other_block
+                for other_block in host_blocks
+                if other_block != wanted
+            ):
                 clean += 1
             else:
                 other += 1

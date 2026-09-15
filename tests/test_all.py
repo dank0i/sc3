@@ -538,9 +538,9 @@ class TestPatchEndToEnd(unittest.TestCase):
 
 
 class TestRoutingPatch(unittest.TestCase):
-    """The routing patch is one byte, so the encoder that produces it is the
-    whole patch. It is checked against instruction words taken from the real
-    image rather than against a hand-derived rule.
+    """The routing patch relocates code, so the encoders that place its jumps
+    are the part most worth pinning. They are checked against instruction words
+    taken from the real image rather than against a hand-derived rule.
     """
 
     #: Stock 0x01C2A2: `bnez $r9, 0x01C2D8`, the branch the patch retargets.
@@ -551,8 +551,10 @@ class TestRoutingPatch(unittest.TestCase):
     #: longer offset, so it pins the offset units independently of the branch
     #: above.
     OTHER_BRANCH = (0x01CB16, 0, 0x01CCC6, bytes.fromhex("4e0200d8"))
+    #: Stock 0x01C29E: `j 0x01C526`.
+    STOCK_JUMP = (0x01C29E, 0x01C526, bytes.fromhex("48000144"))
 
-    def test_encoder_reproduces_the_stock_instruction(self):
+    def test_branch_encoder_reproduces_the_stock_instruction(self):
         import routing_patch as r
 
         self.assertEqual(
@@ -560,7 +562,7 @@ class TestRoutingPatch(unittest.TestCase):
             self.STOCK_BRANCH,
         )
 
-    def test_encoder_offset_units_against_a_second_instance(self):
+    def test_branch_offset_units_against_a_second_instance(self):
         import routing_patch as r
 
         pc, rt, target, word = self.OTHER_BRANCH
@@ -570,26 +572,57 @@ class TestRoutingPatch(unittest.TestCase):
         rebuilt = ((0x4E << 24) | (rt << 20) | (2 << 16) | (d & 0xFFFF)).to_bytes(4, "big")
         self.assertEqual(rebuilt, word)
 
-    def test_the_edit_is_one_branch_retarget(self):
+    def test_jump_encoder_reproduces_a_stock_jump(self):
         import routing_patch as r
 
-        edits = r.edits()
-        self.assertEqual(list(edits), [r.SUM_BRANCH_ADDR])
-        self.assertEqual(edits[r.SUM_BRANCH_ADDR], self.PATCHED_BRANCH)
-        self.assertEqual(
-            r.expected_original()[r.SUM_BRANCH_ADDR], self.STOCK_BRANCH
+        pc, target, word = self.STOCK_JUMP
+        self.assertEqual(r.encode_j(pc, target), word)
+
+    def test_backward_jumps_encode_as_negative_offsets(self):
+        import routing_patch as r
+
+        # Both of this patch's hooks jump backward or forward across a long
+        # distance, so sign handling is load bearing.
+        back = r.encode_j(0x01CB08, 0x011E68)
+        self.assertEqual(back[0], 0x48)
+        self.assertEqual(int.from_bytes(back[1:], "big") & 0x800000, 0x800000)
+
+    def test_every_hook_returns_to_the_instruction_after_itself(self):
+        import routing_patch as r
+
+        self.assertEqual(r.STASH_HOOK_RETURN, r.STASH_HOOK_ADDR + 4)
+        self.assertEqual(r.ADDLINE_HOOK_RETURN, r.ADDLINE_HOOK_ADDR + 4)
+
+    def test_each_hook_displaces_exactly_what_it_replaces(self):
+        import routing_patch as r
+
+        # The displaced instruction has to reappear inside the relocated block,
+        # or the hooked function loses it.
+        self.assertIn(r.STASH_HOOK_BYTES, r.STASH_BYTES)
+        self.assertIn(r.ADDLINE_HOOK_BYTES, r.ADDLINE_BYTES)
+
+    def test_the_relocated_blocks_fit_their_hosts(self):
+        import routing_patch as r
+
+        self.assertLessEqual(
+            r.STASH_ADDR + len(r.STASH_BYTES), r.STASH_REGION_END
         )
+        self.assertLessEqual(len(r.ADDLINE_BYTES), r.HOST_LEN)
 
-    def test_the_new_target_is_past_the_sum_loop(self):
+    def test_the_host_entry_skips_the_guard(self):
         import routing_patch as r
 
-        self.assertGreater(r.SUM_BRANCH_NEW_TARGET, r.SUM_BRANCH_STOCK_TARGET)
+        # A bare ret guards the host's own entry; the patch enters past it.
+        self.assertEqual(r.ADDLINE_ADDR, r.HOST_ADDR + 2)
+        self.assertEqual(r.ADDLINE_BYTES[:2], bytes.fromhex("dd9e"))
 
     def test_odd_distance_is_refused(self):
         import routing_patch as r
 
         with self.assertRaises(ValueError):
             r.encode_bnez(0x1000, 9, 0x1001)
+        with self.assertRaises(ValueError):
+            r.encode_j(0x1000, 0x1001)
 
     def test_out_of_range_is_refused(self):
         import routing_patch as r
@@ -597,14 +630,18 @@ class TestRoutingPatch(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.encode_bnez(0x1000, 9, 0x1000 + 0x20000)
 
-    def test_routing_and_blip_stay_separate_images(self):
-        """They fix unrelated defects and are flashed one at a time. An overlap
-        would mean one build silently carried part of the other.
+    def test_routing_and_blip_cannot_be_combined(self):
+        """They share the dead host routine, so an image can carry one or the
+        other and never both. That is the separation guarantee, enforced by
+        construction rather than by remembering to keep them apart.
         """
         import routing_patch as r
         import blip_patch as b
 
-        self.assertEqual(set(r.edits()) & set(b.edits()), set())
+        self.assertEqual(r.HOST_ADDR, b.HOST_ADDR)
+        self.assertIn(r.HOST_ADDR, r.edits())
+        self.assertIn(b.HOST_ADDR, b.edits())
+        self.assertNotEqual(r.edits()[r.HOST_ADDR], b.edits()[b.HOST_ADDR])
 
 
 class TestEffectNameConvention(AcpTestCase):
