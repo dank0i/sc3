@@ -249,15 +249,22 @@ tools/                      HID/ACP client and utilities, read-only by default
   sc3_nodes.py                dump nodes / system blocks / names, watch for changes
   sc3_faders.py               read the faders, stock or patched
   sc3_appvol.py               faders -> Windows per-application volume
-patch/                      reproducible build of the four-fader firmware patch
-  fader_patch.py              the patch as a commented data specification
+patch/                      reproducible builds of the firmware patches
+  fader_patch.py              the four-fader patch as a commented data specification
   build_fader_patch.py        build, verify, and `--check` an image
+  blip_patch.py               the blip patch (atomic GPIO + fader slew limiter)
+  build_blip_patch.py         build and `--check` the blip image
+  routing_patch.py            the routing patch (line-in out of the mic bus)
+  routing_addline.s           assembler source for the routing add-back loop
+  build_routing_patch.py      build and `--check` the routing image
 docs/
   cipher.md                   the cipher, how it was broken, what is unknown
   acp-protocol.md             the full control map; how to read the effect table
   patch.md                    what the patch does, how to build it, how it flashed
+  blip-patch.md               the LED flash and fader spike fix (flashed)
+  routing-patch.md            keeping line-in out of capture (built, not flashed)
   mva-container.md            the .MVA container format
-tests/                      73 tests; no firmware and no hardware needed
+tests/                      87 tests; no firmware and no hardware needed
 ```
 
 Documentation index: [cipher.md](docs/cipher.md) ·

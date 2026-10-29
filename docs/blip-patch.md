@@ -2,7 +2,14 @@
 
 The SC3 flashes its panel LEDs on for a fraction of a second at random, and at
 the same moments the four fader positions momentarily read full scale. These are
-two independent defects that share one trigger. This patch fixes both.
+two independent defects that share one trigger. This patch removes the cause of
+the first and bounds the second (see [Residual risks](#residual-risks)).
+
+**Status.** Flashed on 2026-09-26 as `SC3_V22_BLIPFIX.MVA` (container checksum
+`0x0D7A`), and it is the image the device runs now. It boots and enumerates
+normally. Whether the LED flash and the fader spike are gone is not confirmed
+yet: both are random and infrequent, so that needs a long observation window
+(see [Confirming it worked](#confirming-it-worked)).
 
 Read [patch.md](patch.md) first. It covers the flash tool, the container format
 and the recovery story that this document depends on.

@@ -11,6 +11,10 @@ It is a **separate image** from [the blip patch](blip-patch.md), and the two
 cannot be combined: they share one dead host routine, so an image carries one or
 the other. `--check` on either builder reports which.
 
+**Status.** Built and checked offline on 2026-09-14. Not flashed: the device runs
+the blip image, and the two cannot be combined, so none of the expected results
+below have been measured on hardware yet.
+
 ## The measurement
 
 Captured from the device's own USB capture endpoint with a WASAPI capture meter,
